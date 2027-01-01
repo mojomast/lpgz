@@ -19,6 +19,108 @@ pub(crate) mod x86;
 
 use crate::model::Model;
 
+/// Zero-sized dispatch trait for hot-loop SIMD kernels so x86_64 block loops can hoist
+/// `is_x86_feature_detected!("avx2")` once per block and inline every AVX2 kernel directly.
+pub(crate) trait SimdKernel {
+    fn mix_fw_3_i8_to_i16(
+        r0: &[i8; 16],
+        r1: &[i8; 16],
+        r2: &[i8; 16],
+        gw: &[i8; 3],
+        bias_q8: &[i16; 16],
+        out_q8: &mut [i16; 16],
+    );
+    fn mix_fw_5_i8_to_i16(
+        r0: &[i8; 16],
+        r1: &[i8; 16],
+        r2: &[i8; 16],
+        r3: &[i8; 16],
+        r4: &[i8; 16],
+        gw: &[i8; 5],
+        bias_q8: &[i16; 16],
+        out_q8: &mut [i16; 16],
+    );
+    fn softmax_quantize_i16(
+        logits_q8: &[i16; 16],
+        probs_q12: &mut [u16; 16],
+        cum: &mut [u16; 17],
+    );
+    fn rans_find_sym(cum: &[u16; 17], v: u32) -> usize;
+    fn update_i8_row_int(row: &mut [i8; 16], probs_q12: &[u16; 16], sym: usize, lr_q4: i16);
+    fn update_bias_row_int(
+        bias_q8: &mut [i16; 16],
+        probs_q12: &[u16; 16],
+        sym: usize,
+        lr_bias_q8: i16,
+    );
+    fn dot_grad_i8_int(probs_q12: &[u16; 16], sym: usize, row: &[i8; 16]) -> f32;
+}
+
+/// Default architecture kernel (compile-time NEON on AArch64, runtime dispatch on x86_64, scalar elsewhere).
+pub(crate) struct DefaultKernel;
+
+impl SimdKernel for DefaultKernel {
+    #[inline(always)]
+    fn mix_fw_3_i8_to_i16(
+        r0: &[i8; 16],
+        r1: &[i8; 16],
+        r2: &[i8; 16],
+        gw: &[i8; 3],
+        bias_q8: &[i16; 16],
+        out_q8: &mut [i16; 16],
+    ) {
+        mix_fw_3_i8_to_i16(r0, r1, r2, gw, bias_q8, out_q8)
+    }
+
+    #[inline(always)]
+    fn mix_fw_5_i8_to_i16(
+        r0: &[i8; 16],
+        r1: &[i8; 16],
+        r2: &[i8; 16],
+        r3: &[i8; 16],
+        r4: &[i8; 16],
+        gw: &[i8; 5],
+        bias_q8: &[i16; 16],
+        out_q8: &mut [i16; 16],
+    ) {
+        mix_fw_5_i8_to_i16(r0, r1, r2, r3, r4, gw, bias_q8, out_q8)
+    }
+
+    #[inline(always)]
+    fn softmax_quantize_i16(
+        logits_q8: &[i16; 16],
+        probs_q12: &mut [u16; 16],
+        cum: &mut [u16; 17],
+    ) {
+        softmax_quantize_i16(logits_q8, probs_q12, cum)
+    }
+
+    #[inline(always)]
+    fn rans_find_sym(cum: &[u16; 17], v: u32) -> usize {
+        rans_find_sym(cum, v)
+    }
+
+    #[inline(always)]
+    fn update_i8_row_int(row: &mut [i8; 16], probs_q12: &[u16; 16], sym: usize, lr_q4: i16) {
+        update_i8_row_int(row, probs_q12, sym, lr_q4)
+    }
+
+    #[inline(always)]
+    fn update_bias_row_int(
+        bias_q8: &mut [i16; 16],
+        probs_q12: &[u16; 16],
+        sym: usize,
+        lr_bias_q8: i16,
+    ) {
+        update_bias_row_int(bias_q8, probs_q12, sym, lr_bias_q8)
+    }
+
+    #[inline(always)]
+    fn dot_grad_i8_int(probs_q12: &[u16; 16], sym: usize, row: &[i8; 16]) -> f32 {
+        dot_grad_i8_int(probs_q12, sym, row)
+    }
+}
+
 /// Mixes 5 INT8 fast-weight rows (16 elements each) with gate weights `gw` (0..=50),
 /// scales by 1/256, and adds `bias`.
 #[allow(dead_code)]

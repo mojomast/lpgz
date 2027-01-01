@@ -65,11 +65,56 @@ fn hash8(v: u64, bits: usize) -> usize {
     (v.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - bits)) as usize
 }
 
-/// Counts matching bytes between `src[a..]` and `src[b..]` (with `b > a`) using 64-bit XOR.
+/// Counts matching bytes between `src[a..]` and `src[b..]` (with `b > a`) using
+/// fast 64-bit XOR for short matches and 16-byte SIMD (AArch64 NEON / x86_64 SSE2) for long matches.
 #[inline(always)]
 fn match_len_fast(src: &[u8], a: usize, b: usize) -> usize {
     let max_len = src.len() - b;
     let mut len = 0usize;
+
+    // Fast path for short matches / immediate mismatches (< 8 bytes).
+    if len + 8 <= max_len {
+        let diff = read_u64_le(src, a) ^ read_u64_le(src, b);
+        if diff != 0 {
+            return diff.trailing_zeros() as usize >> 3;
+        }
+        len = 8;
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::aarch64::*;
+        let ptr = src.as_ptr();
+        unsafe {
+            while len + 16 <= max_len {
+                let va = vld1q_u8(ptr.add(a + len));
+                let vb = vld1q_u8(ptr.add(b + len));
+                if vminvq_u8(vceqq_u8(va, vb)) != 0xFF {
+                    break;
+                }
+                len += 16;
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::*;
+        let ptr = src.as_ptr();
+        // SAFETY: SSE2 is mandatory on all x86_64 targets; bounds verified by `len + 16 <= max_len`.
+        unsafe {
+            while len + 16 <= max_len {
+                let va = _mm_loadu_si128(ptr.add(a + len) as *const __m128i);
+                let vb = _mm_loadu_si128(ptr.add(b + len) as *const __m128i);
+                let mask = _mm_movemask_epi8(_mm_cmpeq_epi8(va, vb)) as u32;
+                if mask != 0xFFFF {
+                    return len + ((!mask) & 0xFFFF).trailing_zeros() as usize;
+                }
+                len += 16;
+            }
+        }
+    }
+
     while len + 8 <= max_len {
         let diff = read_u64_le(src, a + len) ^ read_u64_le(src, b + len);
         if diff != 0 {

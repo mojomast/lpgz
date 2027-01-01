@@ -26,6 +26,7 @@ const LPGZ_MAGIC: &[u8; 4] = b"LPGZ";
 const LPGZ_HEADER_LEN: usize = 32;
 const LPGZ_FLAG_EXTENDED: u8 = 0x80;
 const STREAM_BUF_CAP: usize = 256 * 1024;
+#[cfg(all(unix, target_pointer_width = "64"))]
 const MMAP_MIN_SIZE: u64 = 16 * 1024;
 
 /* ============================== Zero-Dependency MappedFile ============================== */
@@ -455,6 +456,7 @@ pub fn decompress_path(
 
     struct ManifestEntry {
         rel_path: PathBuf,
+        #[cfg_attr(not(unix), allow(dead_code))]
         perm: u32,
         orig_size: usize,
         crc: u32,

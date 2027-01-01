@@ -125,6 +125,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $libDir = Join-Path $PWD "target\${{ matrix.target }}\release"
           cl /nologo /W3 /O2 /Iinclude tests\c_abi_test.c /Fe:c_abi_test_default.exe /link /LIBPATH:"$libDir" "${{ matrix.cdylib_import }}"
           Copy-Item (Join-Path $libDir "${{ matrix.cdylib }}") -Destination . -Force
@@ -134,14 +135,10 @@ jobs:
       # 2. Strict CPU-only build (zstd-symbols, cpu-only)
       # ------------------------------------------------------------------
       - name: Build release (cpu-only)
-        run: |
-          cargo build --release --target ${{ matrix.target }} --target-dir target-cpu-only \
-            --no-default-features --features zstd-symbols,cpu-only
+        run: cargo build --release --target ${{ matrix.target }} --target-dir target-cpu-only --no-default-features --features zstd-symbols,cpu-only
 
       - name: Run Rust tests (cpu-only)
-        run: |
-          cargo test --release --target ${{ matrix.target }} --target-dir target-cpu-only \
-            --no-default-features --features zstd-symbols,cpu-only
+        run: cargo test --release --target ${{ matrix.target }} --target-dir target-cpu-only --no-default-features --features zstd-symbols,cpu-only
 
       - name: Build & run C ABI test (cpu-only, Unix)
         if: matrix.platform == 'unix'
@@ -160,6 +157,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $libDir = Join-Path $PWD "target-cpu-only\${{ matrix.target }}\release"
           cl /nologo /W3 /O2 /Iinclude tests\c_abi_test.c /Fe:c_abi_test_cpu.exe /link /LIBPATH:"$libDir" "${{ matrix.cdylib_import }}"
           Copy-Item (Join-Path $libDir "${{ matrix.cdylib }}") -Destination . -Force

@@ -198,19 +198,31 @@ unsafe fn avx2_softmax_quantize(
     let q0 = _mm256_cvttps_epi32(_mm256_mul_ps(e0, vscale));
     let q1 = _mm256_cvttps_epi32(_mm256_mul_ps(e1, vscale));
 
-    let mut q_arr = [0i32; 16];
-    _mm256_storeu_si256(q_arr.as_mut_ptr() as *mut __m256i, q0);
-    _mm256_storeu_si256(q_arr.as_mut_ptr().add(8) as *mut __m256i, q1);
+    // Pack 16x i32 -> 16x i16 in order, add 1, and compute SIMD parallel prefix sum (no stack spill).
+    let q16 = _mm256_add_epi16(
+        _mm256_permute4x64_epi64::<0xD8>(_mm256_packs_epi32(q0, q1)),
+        _mm256_set1_epi16(1),
+    );
+    let mut lo = _mm256_castsi256_si128(q16);
+    let mut hi = _mm256_extracti128_si256::<1>(q16);
+
+    lo = _mm_add_epi16(lo, _mm_slli_si128::<2>(lo));
+    lo = _mm_add_epi16(lo, _mm_slli_si128::<4>(lo));
+    lo = _mm_add_epi16(lo, _mm_slli_si128::<8>(lo));
+
+    hi = _mm_add_epi16(hi, _mm_slli_si128::<2>(hi));
+    hi = _mm_add_epi16(hi, _mm_slli_si128::<4>(hi));
+    hi = _mm_add_epi16(hi, _mm_slli_si128::<8>(hi));
+    let carry = _mm_set1_epi16(_mm_extract_epi16::<7>(lo) as i16);
+    hi = _mm_add_epi16(hi, carry);
+    hi = _mm_insert_epi16::<7>(hi, TFREQ as i32);
 
     cum[0] = 0;
-    let mut acc = 0u16;
-    for i in 0..15 {
-        acc = acc.wrapping_add(1u16 + (q_arr[i] as u16));
-        cum[i + 1] = acc;
-    }
-    cum[16] = TFREQ as u16;
+    _mm_storeu_si128(cum.as_mut_ptr().add(1) as *mut __m128i, lo);
+    _mm_storeu_si128(cum.as_mut_ptr().add(9) as *mut __m128i, hi);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_rans_find_sym(cum: &[u16; 17], v: u32) -> usize {
     // All cum values are in 0..=4096 (< 32768), so signed i16 comparison (v + 1) > cum[i]
@@ -288,6 +300,7 @@ unsafe fn avx2_update_bias_row(row: &mut [f32; 16], g: &[f32; 16], lr: f32, deca
     _mm256_storeu_ps(rp.add(8), n1);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_mix_fw_3_i8_to_i16(
     r0: &[i8; 16],
@@ -310,6 +323,7 @@ unsafe fn avx2_mix_fw_3_i8_to_i16(
     _mm256_storeu_si256(out_q8.as_mut_ptr() as *mut __m256i, out);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_mix_fw_5_i8_to_i16(
     r0: &[i8; 16],
@@ -338,6 +352,7 @@ unsafe fn avx2_mix_fw_5_i8_to_i16(
     _mm256_storeu_si256(out_q8.as_mut_ptr() as *mut __m256i, out);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_softmax_quantize_i16(
     logits_q8: &[i16; 16],
@@ -356,20 +371,46 @@ unsafe fn avx2_softmax_quantize_i16(
         _mm256_set1_epi16(2047),
     );
     let idx = _mm256_srli_epi16::<3>(diff);
-    let mut idx_arr = [0u16; 16];
-    _mm256_storeu_si256(idx_arr.as_mut_ptr() as *mut __m256i, idx);
+    // Pack 16x u16 indices in [0, 255] -> 16x u8 -> 2 GPRs (zero stack spill).
+    let idx_u8 = _mm_packus_epi16(
+        _mm256_castsi256_si128(idx),
+        _mm256_extracti128_si256::<1>(idx),
+    );
+    let idx_lo = _mm_cvtsi128_si64(idx_u8) as u64;
+    let idx_hi = _mm_extract_epi64::<1>(idx_u8) as u64;
 
-    let mut e_arr = [0u16; 16];
-    let mut sum = 0u32;
-    for i in 0..16 {
-        let ev = *EXP_LUT_Q12.get_unchecked(*idx_arr.get_unchecked(i) as usize);
-        *e_arr.get_unchecked_mut(i) = ev;
-        sum += ev as u32;
-    }
+    let lut = EXP_LUT_Q12.as_ptr();
+    let e0_0 = *lut.add((idx_lo & 0xFF) as usize) as u64;
+    let e0_1 = *lut.add(((idx_lo >> 8) & 0xFF) as usize) as u64;
+    let e0_2 = *lut.add(((idx_lo >> 16) & 0xFF) as usize) as u64;
+    let e0_3 = *lut.add(((idx_lo >> 24) & 0xFF) as usize) as u64;
+    let e0_4 = *lut.add(((idx_lo >> 32) & 0xFF) as usize) as u64;
+    let e0_5 = *lut.add(((idx_lo >> 40) & 0xFF) as usize) as u64;
+    let e0_6 = *lut.add(((idx_lo >> 48) & 0xFF) as usize) as u64;
+    let e0_7 = *lut.add((idx_lo >> 56) as usize) as u64;
+
+    let e1_0 = *lut.add((idx_hi & 0xFF) as usize) as u64;
+    let e1_1 = *lut.add(((idx_hi >> 8) & 0xFF) as usize) as u64;
+    let e1_2 = *lut.add(((idx_hi >> 16) & 0xFF) as usize) as u64;
+    let e1_3 = *lut.add(((idx_hi >> 24) & 0xFF) as usize) as u64;
+    let e1_4 = *lut.add(((idx_hi >> 32) & 0xFF) as usize) as u64;
+    let e1_5 = *lut.add(((idx_hi >> 40) & 0xFF) as usize) as u64;
+    let e1_6 = *lut.add(((idx_hi >> 48) & 0xFF) as usize) as u64;
+    let e1_7 = *lut.add((idx_hi >> 56) as usize) as u64;
+
+    let sum = ((e0_0 + e0_1 + e0_2 + e0_3)
+        + (e0_4 + e0_5 + e0_6 + e0_7)
+        + (e1_0 + e1_1 + e1_2 + e1_3)
+        + (e1_4 + e1_5 + e1_6 + e1_7)) as u32;
+
+    let w0 = (e0_0 | (e0_1 << 16) | (e0_2 << 32) | (e0_3 << 48)) as i64;
+    let w1 = (e0_4 | (e0_5 << 16) | (e0_6 << 32) | (e0_7 << 48)) as i64;
+    let w2 = (e1_0 | (e1_1 << 16) | (e1_2 << 32) | (e1_3 << 48)) as i64;
+    let w3 = (e1_4 | (e1_5 << 16) | (e1_6 << 32) | (e1_7 << 48)) as i64;
 
     let recip_p = ((4096u32 << 16) / sum) as u16;
     let recip_q = (((TFREQ - 32) << 16) / sum) as u16;
-    let ev = _mm256_loadu_si256(e_arr.as_ptr() as *const __m256i);
+    let ev = _mm256_set_epi64x(w3, w2, w1, w0);
     let one = _mm256_set1_epi16(1);
 
     let p = _mm256_max_epu16(
@@ -401,6 +442,7 @@ unsafe fn avx2_softmax_quantize_i16(
     _mm_storeu_si128(cum.as_mut_ptr().add(9) as *mut __m128i, q1);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_update_i8_row_int(
     row: &mut [i8; 16],
@@ -419,22 +461,20 @@ unsafe fn avx2_update_i8_row_int(
     let s_lo = _mm256_srai_epi32::<12>(_mm256_add_epi32(_mm256_mullo_epi32(g_lo, vlr), vhalf));
     let s_hi = _mm256_srai_epi32::<12>(_mm256_add_epi32(_mm256_mullo_epi32(g_hi, vlr), vhalf));
 
-    let step0 = _mm_packs_epi32(
-        _mm256_castsi256_si128(s_lo),
-        _mm256_extracti128_si256::<1>(s_lo),
-    );
-    let step1 = _mm_packs_epi32(
-        _mm256_castsi256_si128(s_hi),
-        _mm256_extracti128_si256::<1>(s_hi),
-    );
-
+    let step = _mm256_permute4x64_epi64::<0xD8>(_mm256_packs_epi32(s_lo, s_hi));
     let r = _mm256_cvtepi8_epi16(_mm_loadu_si128(row.as_ptr() as *const __m128i));
-    let n0 = _mm_subs_epi16(_mm256_castsi256_si128(r), step0);
-    let n1 = _mm_subs_epi16(_mm256_extracti128_si256::<1>(r), step1);
-    let packed = _mm_max_epi8(_mm_packs_epi16(n0, n1), _mm_set1_epi8(-127));
+    let n = _mm256_subs_epi16(r, step);
+    let packed = _mm_max_epi8(
+        _mm_packs_epi16(
+            _mm256_castsi256_si128(n),
+            _mm256_extracti128_si256::<1>(n),
+        ),
+        _mm_set1_epi8(-127),
+    );
     _mm_storeu_si128(row.as_mut_ptr() as *mut __m128i, packed);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_update_bias_row_int(
     bias_q8: &mut [i16; 16],
@@ -452,16 +492,7 @@ unsafe fn avx2_update_bias_row_int(
     let g_hi = _mm256_cvtepi16_epi32(_mm256_extracti128_si256::<1>(g));
     let s_lo = _mm256_srai_epi32::<12>(_mm256_add_epi32(_mm256_mullo_epi32(g_lo, vlr), vhalf));
     let s_hi = _mm256_srai_epi32::<12>(_mm256_add_epi32(_mm256_mullo_epi32(g_hi, vlr), vhalf));
-
-    let step0 = _mm_packs_epi32(
-        _mm256_castsi256_si128(s_lo),
-        _mm256_extracti128_si256::<1>(s_lo),
-    );
-    let step1 = _mm_packs_epi32(
-        _mm256_castsi256_si128(s_hi),
-        _mm256_extracti128_si256::<1>(s_hi),
-    );
-    let step = _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(step0), step1);
+    let step = _mm256_permute4x64_epi64::<0xD8>(_mm256_packs_epi32(s_lo, s_hi));
 
     let b = _mm256_loadu_si256(bias_q8.as_ptr() as *const __m256i);
     let d = _mm256_sub_epi16(
@@ -475,6 +506,7 @@ unsafe fn avx2_update_bias_row_int(
     _mm256_storeu_si256(bias_q8.as_mut_ptr() as *mut __m256i, n);
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_dot_grad_i8_int(probs_q12: &[u16; 16], sym: usize, row: &[i8; 16]) -> f32 {
     let oh = &ONE_HOT_4096[sym & 15];
@@ -682,22 +714,44 @@ unsafe fn sse41_softmax_quantize_i16(
     let idx0 = _mm_srli_epi16::<3>(_mm_min_epi16(_mm_subs_epi16(vmx, l0), vmax));
     let idx1 = _mm_srli_epi16::<3>(_mm_min_epi16(_mm_subs_epi16(vmx, l1), vmax));
 
-    let mut idx_arr = [0u16; 16];
-    _mm_storeu_si128(idx_arr.as_mut_ptr() as *mut __m128i, idx0);
-    _mm_storeu_si128(idx_arr.as_mut_ptr().add(8) as *mut __m128i, idx1);
+    // Pack 16x u16 indices in [0, 255] -> 16x u8 -> 2 GPRs (zero stack spill).
+    let idx_u8 = _mm_packus_epi16(idx0, idx1);
+    let idx_lo = _mm_cvtsi128_si64(idx_u8) as u64;
+    let idx_hi = _mm_extract_epi64::<1>(idx_u8) as u64;
 
-    let mut e_arr = [0u16; 16];
-    let mut sum = 0u32;
-    for i in 0..16 {
-        let ev = *EXP_LUT_Q12.get_unchecked(*idx_arr.get_unchecked(i) as usize);
-        *e_arr.get_unchecked_mut(i) = ev;
-        sum += ev as u32;
-    }
+    let lut = EXP_LUT_Q12.as_ptr();
+    let e0_0 = *lut.add((idx_lo & 0xFF) as usize) as u64;
+    let e0_1 = *lut.add(((idx_lo >> 8) & 0xFF) as usize) as u64;
+    let e0_2 = *lut.add(((idx_lo >> 16) & 0xFF) as usize) as u64;
+    let e0_3 = *lut.add(((idx_lo >> 24) & 0xFF) as usize) as u64;
+    let e0_4 = *lut.add(((idx_lo >> 32) & 0xFF) as usize) as u64;
+    let e0_5 = *lut.add(((idx_lo >> 40) & 0xFF) as usize) as u64;
+    let e0_6 = *lut.add(((idx_lo >> 48) & 0xFF) as usize) as u64;
+    let e0_7 = *lut.add((idx_lo >> 56) as usize) as u64;
+
+    let e1_0 = *lut.add((idx_hi & 0xFF) as usize) as u64;
+    let e1_1 = *lut.add(((idx_hi >> 8) & 0xFF) as usize) as u64;
+    let e1_2 = *lut.add(((idx_hi >> 16) & 0xFF) as usize) as u64;
+    let e1_3 = *lut.add(((idx_hi >> 24) & 0xFF) as usize) as u64;
+    let e1_4 = *lut.add(((idx_hi >> 32) & 0xFF) as usize) as u64;
+    let e1_5 = *lut.add(((idx_hi >> 40) & 0xFF) as usize) as u64;
+    let e1_6 = *lut.add(((idx_hi >> 48) & 0xFF) as usize) as u64;
+    let e1_7 = *lut.add((idx_hi >> 56) as usize) as u64;
+
+    let sum = ((e0_0 + e0_1 + e0_2 + e0_3)
+        + (e0_4 + e0_5 + e0_6 + e0_7)
+        + (e1_0 + e1_1 + e1_2 + e1_3)
+        + (e1_4 + e1_5 + e1_6 + e1_7)) as u32;
+
+    let w0 = (e0_0 | (e0_1 << 16) | (e0_2 << 32) | (e0_3 << 48)) as i64;
+    let w1 = (e0_4 | (e0_5 << 16) | (e0_6 << 32) | (e0_7 << 48)) as i64;
+    let w2 = (e1_0 | (e1_1 << 16) | (e1_2 << 32) | (e1_3 << 48)) as i64;
+    let w3 = (e1_4 | (e1_5 << 16) | (e1_6 << 32) | (e1_7 << 48)) as i64;
 
     let recip_p = ((4096u32 << 16) / sum) as u16;
     let recip_q = (((TFREQ - 32) << 16) / sum) as u16;
-    let e0 = _mm_loadu_si128(e_arr.as_ptr() as *const __m128i);
-    let e1 = _mm_loadu_si128(e_arr.as_ptr().add(8) as *const __m128i);
+    let e0 = _mm_set_epi64x(w1, w0);
+    let e1 = _mm_set_epi64x(w3, w2);
     let vrp = _mm_set1_epi16(recip_p as i16);
     let vrq = _mm_set1_epi16(recip_q as i16);
     let one = _mm_set1_epi16(1);
@@ -826,6 +880,119 @@ unsafe fn sse41_dot_grad_i8_int(probs_q12: &[u16; 16], sym: usize, row: &[i8; 16
     (total as f32) * GRAD_DOT_INV_SCALE
 }
 
+#[target_feature(enable = "sse4.1")]
+unsafe fn sse41_add_scaled_16(dst: &mut [f32; 16], src: &[f32; 16], w: f32) {
+    let vw = _mm_set1_ps(w);
+    let dp = dst.as_mut_ptr();
+    let sp = src.as_ptr();
+    for k in 0..4 {
+        let off = k * 4;
+        let d = _mm_add_ps(_mm_loadu_ps(dp.add(off)), _mm_mul_ps(_mm_loadu_ps(sp.add(off)), vw));
+        _mm_storeu_ps(dp.add(off), d);
+    }
+}
+
+#[target_feature(enable = "sse4.1")]
+unsafe fn sse41_dot_f32_i8_16(g: &[f32; 16], v: &[i8; 16]) -> f32 {
+    let raw = _mm_loadu_si128(v.as_ptr() as *const __m128i);
+    let lo16 = _mm_cvtepi8_epi16(raw);
+    let hi16 = _mm_cvtepi8_epi16(_mm_srli_si128::<8>(raw));
+    let f0 = _mm_cvtepi32_ps(_mm_cvtepi16_epi32(lo16));
+    let f1 = _mm_cvtepi32_ps(_mm_cvtepi16_epi32(_mm_srli_si128::<8>(lo16)));
+    let f2 = _mm_cvtepi32_ps(_mm_cvtepi16_epi32(hi16));
+    let f3 = _mm_cvtepi32_ps(_mm_cvtepi16_epi32(_mm_srli_si128::<8>(hi16)));
+    let gp = g.as_ptr();
+    let p0 = _mm_mul_ps(_mm_loadu_ps(gp), f0);
+    let p1 = _mm_mul_ps(_mm_loadu_ps(gp.add(4)), f1);
+    let p2 = _mm_mul_ps(_mm_loadu_ps(gp.add(8)), f2);
+    let p3 = _mm_mul_ps(_mm_loadu_ps(gp.add(12)), f3);
+    sse41_sum4_tree(p0, p1, p2, p3) * Q_INV_SCALE
+}
+
+#[target_feature(enable = "sse4.1")]
+unsafe fn sse41_update_bias_row(row: &mut [f32; 16], g: &[f32; 16], lr: f32, decay: f32) {
+    let vdec = _mm_set1_ps(decay);
+    let vlr = _mm_set1_ps(lr);
+    let rp = row.as_mut_ptr();
+    let gp = g.as_ptr();
+    for k in 0..4 {
+        let off = k * 4;
+        let n = _mm_sub_ps(
+            _mm_mul_ps(_mm_loadu_ps(rp.add(off)), vdec),
+            _mm_mul_ps(_mm_loadu_ps(gp.add(off)), vlr),
+        );
+        _mm_storeu_ps(rp.add(off), n);
+    }
+}
+
+/* ============================== Hoisted AVX2 Kernel ============================== */
+
+/// Zero-sized kernel for block-level hoisted AVX2 loops (eliminates per-nibble CPUID checks
+/// and allows LLVM to inline every AVX2 intrinsic directly into the rANS inner loop).
+pub(crate) struct Avx2Kernel;
+
+impl super::SimdKernel for Avx2Kernel {
+    #[inline(always)]
+    fn mix_fw_3_i8_to_i16(
+        r0: &[i8; 16],
+        r1: &[i8; 16],
+        r2: &[i8; 16],
+        gw: &[i8; 3],
+        bias_q8: &[i16; 16],
+        out_q8: &mut [i16; 16],
+    ) {
+        unsafe { avx2_mix_fw_3_i8_to_i16(r0, r1, r2, gw, bias_q8, out_q8) }
+    }
+
+    #[inline(always)]
+    fn mix_fw_5_i8_to_i16(
+        r0: &[i8; 16],
+        r1: &[i8; 16],
+        r2: &[i8; 16],
+        r3: &[i8; 16],
+        r4: &[i8; 16],
+        gw: &[i8; 5],
+        bias_q8: &[i16; 16],
+        out_q8: &mut [i16; 16],
+    ) {
+        unsafe { avx2_mix_fw_5_i8_to_i16(r0, r1, r2, r3, r4, gw, bias_q8, out_q8) }
+    }
+
+    #[inline(always)]
+    fn softmax_quantize_i16(
+        logits_q8: &[i16; 16],
+        probs_q12: &mut [u16; 16],
+        cum: &mut [u16; 17],
+    ) {
+        unsafe { avx2_softmax_quantize_i16(logits_q8, probs_q12, cum) }
+    }
+
+    #[inline(always)]
+    fn rans_find_sym(cum: &[u16; 17], v: u32) -> usize {
+        unsafe { avx2_rans_find_sym(cum, v) }
+    }
+
+    #[inline(always)]
+    fn update_i8_row_int(row: &mut [i8; 16], probs_q12: &[u16; 16], sym: usize, lr_q4: i16) {
+        unsafe { avx2_update_i8_row_int(row, probs_q12, sym, lr_q4) }
+    }
+
+    #[inline(always)]
+    fn update_bias_row_int(
+        bias_q8: &mut [i16; 16],
+        probs_q12: &[u16; 16],
+        sym: usize,
+        lr_bias_q8: i16,
+    ) {
+        unsafe { avx2_update_bias_row_int(bias_q8, probs_q12, sym, lr_bias_q8) }
+    }
+
+    #[inline(always)]
+    fn dot_grad_i8_int(probs_q12: &[u16; 16], sym: usize, row: &[i8; 16]) -> f32 {
+        unsafe { avx2_dot_grad_i8_int(probs_q12, sym, row) }
+    }
+}
+
 /* ============================== Runtime Dispatch ============================== */
 
 #[inline]
@@ -847,6 +1014,8 @@ pub(crate) fn mix_fw_5_i8_to_f32(
 pub(crate) fn add_scaled_16(dst: &mut [f32; 16], src: &[f32; 16], w: f32) {
     if is_x86_feature_detected!("avx2") {
         unsafe { avx2_add_scaled_16(dst, src, w) }
+    } else if is_x86_feature_detected!("sse4.1") {
+        unsafe { sse41_add_scaled_16(dst, src, w) }
     } else {
         scalar::add_scaled_16(dst, src, w)
     }
@@ -918,6 +1087,8 @@ pub(crate) fn dot_f32_16(g: &[f32; 16], l: &[f32; 16]) -> f32 {
 pub(crate) fn dot_f32_i8_16(g: &[f32; 16], v: &[i8; 16]) -> f32 {
     if is_x86_feature_detected!("avx2") {
         unsafe { avx2_dot_f32_i8_16(g, v) }
+    } else if is_x86_feature_detected!("sse4.1") {
+        unsafe { sse41_dot_f32_i8_16(g, v) }
     } else {
         scalar::dot_f32_i8_16(g, v)
     }
@@ -938,6 +1109,8 @@ pub(crate) fn update_i8_row(row: &mut [i8; 16], g: &[f32; 16], lr_q: f32, decay:
 pub(crate) fn update_bias_row(row: &mut [f32; 16], g: &[f32; 16], lr: f32, decay: f32) {
     if is_x86_feature_detected!("avx2") {
         unsafe { avx2_update_bias_row(row, g, lr, decay) }
+    } else if is_x86_feature_detected!("sse4.1") {
+        unsafe { sse41_update_bias_row(row, g, lr, decay) }
     } else {
         scalar::update_bias_row(row, g, lr, decay)
     }
