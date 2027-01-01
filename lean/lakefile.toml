@@ -1,0 +1,6 @@
+name = "lpgz"
+version = "0.1.0"
+defaultTargets = ["Lpgz"]
+
+[[lean_lib]]
+name = "Lpgz"

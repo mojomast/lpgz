@@ -1,0 +1,336 @@
+name: Release & Cross-Platform CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  MAX_BIN_BYTES: 1048576 # 1 MiB compact binary size ceiling
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-14
+            platform: unix
+            cli: lpgz
+            cdylib: liblpgz.dylib
+            staticlib: liblpgz.a
+            cc_flags: "-arch arm64"
+            archive_ext: tar.gz
+
+          - target: x86_64-apple-darwin
+            os: macos-14
+            platform: unix
+            cli: lpgz
+            cdylib: liblpgz.dylib
+            staticlib: liblpgz.a
+            cc_flags: "-arch x86_64"
+            archive_ext: tar.gz
+
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            platform: unix
+            cli: lpgz
+            cdylib: liblpgz.so
+            staticlib: liblpgz.a
+            cc_flags: ""
+            archive_ext: tar.gz
+
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            platform: unix
+            cli: lpgz
+            cdylib: liblpgz.so
+            staticlib: liblpgz.a
+            cc_flags: ""
+            archive_ext: tar.gz
+
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            platform: windows
+            msvc_arch: amd64
+            cli: lpgz.exe
+            cdylib: lpgz.dll
+            cdylib_import: lpgz.dll.lib
+            staticlib: lpgz.lib
+            archive_ext: zip
+
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            platform: windows
+            msvc_arch: arm64
+            cli: lpgz.exe
+            cdylib: lpgz.dll
+            cdylib_import: lpgz.dll.lib
+            staticlib: lpgz.lib
+            archive_ext: zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Configure MSVC environment (Windows)
+        if: matrix.platform == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      # ------------------------------------------------------------------
+      # 1. Default GPU-enabled build (zstd-symbols, gpu-auto)
+      # ------------------------------------------------------------------
+      - name: Build release (default / gpu-auto)
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Run Rust tests (default / gpu-auto)
+        run: cargo test --release --target ${{ matrix.target }}
+
+      - name: Build & run C ABI test (default / gpu-auto, Unix)
+        if: matrix.platform == 'unix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          LIB_DIR="${PWD}/target/${{ matrix.target }}/release"
+          cc -std=c99 -O2 -Wall -Wextra -Werror ${{ matrix.cc_flags }} \
+            -Iinclude tests/c_abi_test.c \
+            -L"${LIB_DIR}" -llpgz -Wl,-rpath,"${LIB_DIR}" \
+            -o c_abi_test_default
+          ./c_abi_test_default
+
+      - name: Build & run C ABI test (default / gpu-auto, Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $libDir = Join-Path $PWD "target\${{ matrix.target }}\release"
+          cl /nologo /W3 /O2 /Iinclude tests\c_abi_test.c /Fe:c_abi_test_default.exe /link /LIBPATH:"$libDir" "${{ matrix.cdylib_import }}"
+          Copy-Item (Join-Path $libDir "${{ matrix.cdylib }}") -Destination . -Force
+          .\c_abi_test_default.exe
+
+      # ------------------------------------------------------------------
+      # 2. Strict CPU-only build (zstd-symbols, cpu-only)
+      # ------------------------------------------------------------------
+      - name: Build release (cpu-only)
+        run: cargo build --release --target ${{ matrix.target }} --target-dir target-cpu-only --no-default-features --features zstd-symbols,cpu-only
+
+      - name: Run Rust tests (cpu-only)
+        run: cargo test --release --target ${{ matrix.target }} --target-dir target-cpu-only --no-default-features --features zstd-symbols,cpu-only
+
+      - name: Build & run C ABI test (cpu-only, Unix)
+        if: matrix.platform == 'unix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          LIB_DIR="${PWD}/target-cpu-only/${{ matrix.target }}/release"
+          cc -std=c99 -O2 -Wall -Wextra -Werror ${{ matrix.cc_flags }} \
+            -Iinclude tests/c_abi_test.c \
+            -L"${LIB_DIR}" -llpgz -Wl,-rpath,"${LIB_DIR}" \
+            -o c_abi_test_cpu
+          ./c_abi_test_cpu
+
+      - name: Build & run C ABI test (cpu-only, Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $libDir = Join-Path $PWD "target-cpu-only\${{ matrix.target }}\release"
+          cl /nologo /W3 /O2 /Iinclude tests\c_abi_test.c /Fe:c_abi_test_cpu.exe /link /LIBPATH:"$libDir" "${{ matrix.cdylib_import }}"
+          Copy-Item (Join-Path $libDir "${{ matrix.cdylib }}") -Destination . -Force
+          .\c_abi_test_cpu.exe
+
+      # ------------------------------------------------------------------
+      # 3. Compact binary size parity check (< 1 MB)
+      # ------------------------------------------------------------------
+      - name: Assert compact binary size parity (< 1 MB, Unix)
+        if: matrix.platform == 'unix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          size_of() {
+            if [[ "$(uname -s)" == "Darwin" ]]; then
+              stat -f%z "$1"
+            else
+              stat -c%s "$1"
+            fi
+          }
+
+          echo "### Binary Sizes (${{ matrix.target }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Profile | Artifact | Bytes | KB | Limit |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---------|----------|------:|---:|-------|" >> "$GITHUB_STEP_SUMMARY"
+
+          check_pair() {
+            local profile="$1"
+            local dir="$2"
+            for bin in "${{ matrix.cli }}" "${{ matrix.cdylib }}"; do
+              local p="${dir}/${bin}"
+              local sz
+              sz="$(size_of "${p}")"
+              local kb
+              kb="$(awk -v b="${sz}" 'BEGIN { printf "%.1f", b / 1024.0 }')"
+              echo "[${profile}] ${bin}: ${sz} bytes (${kb} KB)"
+              echo "| ${profile} | \`${bin}\` | ${sz} | ${kb} | < 1024 KB |" >> "$GITHUB_STEP_SUMMARY"
+              if (( sz >= MAX_BIN_BYTES )); then
+                echo "::error::${profile} ${bin} is ${sz} bytes, exceeding ${MAX_BIN_BYTES}-byte compact limit"
+                exit 1
+              fi
+            done
+            local st="${dir}/${{ matrix.staticlib }}"
+            if [[ -f "${st}" ]]; then
+              local st_sz
+              st_sz="$(size_of "${st}")"
+              local st_kb
+              st_kb="$(awk -v b="${st_sz}" 'BEGIN { printf "%.1f", b / 1024.0 }')"
+              echo "[${profile}] ${{ matrix.staticlib }}: ${st_sz} bytes (${st_kb} KB)"
+              echo "| ${profile} | \`${{ matrix.staticlib }}\` | ${st_sz} | ${st_kb} | staticlib |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+
+          check_pair "default"  "target/${{ matrix.target }}/release"
+          check_pair "cpu-only" "target-cpu-only/${{ matrix.target }}/release"
+
+      - name: Assert compact binary size parity (< 1 MB, Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $maxBytes = [int64]$env:MAX_BIN_BYTES
+
+          Add-Content $env:GITHUB_STEP_SUMMARY "### Binary Sizes (${{ matrix.target }})"
+          Add-Content $env:GITHUB_STEP_SUMMARY "| Profile | Artifact | Bytes | KB | Limit |"
+          Add-Content $env:GITHUB_STEP_SUMMARY "|---------|----------|------:|---:|-------|"
+
+          $profiles = @(
+            @{ Name = "default";  Dir = "target\${{ matrix.target }}\release" },
+            @{ Name = "cpu-only"; Dir = "target-cpu-only\${{ matrix.target }}\release" }
+          )
+
+          foreach ($prof in $profiles) {
+            foreach ($bin in @("${{ matrix.cli }}", "${{ matrix.cdylib }}")) {
+              $p = Join-Path $prof.Dir $bin
+              $sz = (Get-Item $p).Length
+              $kb = [math]::Round($sz / 1024.0, 1)
+              Write-Host "[$($prof.Name)] ${bin}: ${sz} bytes (${kb} KB)"
+              Add-Content $env:GITHUB_STEP_SUMMARY "| $($prof.Name) | ``$bin`` | $sz | $kb | < 1024 KB |"
+              if ($sz -ge $maxBytes) {
+                Write-Error "$($prof.Name) $bin is $sz bytes, exceeding $maxBytes-byte compact limit"
+                exit 1
+              }
+            }
+            $st = Join-Path $prof.Dir "${{ matrix.staticlib }}"
+            if (Test-Path $st) {
+              $stSz = (Get-Item $st).Length
+              $stKb = [math]::Round($stSz / 1024.0, 1)
+              Write-Host "[$($prof.Name)] ${{ matrix.staticlib }}: ${stSz} bytes (${stKb} KB)"
+              Add-Content $env:GITHUB_STEP_SUMMARY "| $($prof.Name) | ``${{ matrix.staticlib }}`` | $stSz | $stKb | staticlib |"
+            }
+          }
+
+      # ------------------------------------------------------------------
+      # 4. Package release archives
+      # ------------------------------------------------------------------
+      - name: Package release artifacts (Unix)
+        if: matrix.platform == 'unix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          package_variant() {
+            local suffix="$1"
+            local rel_dir="$2"
+            local name="lpgz-${{ matrix.target }}${suffix}"
+            local stage="dist/${name}"
+            mkdir -p "${stage}/bin" "${stage}/lib" "${stage}/include"
+            cp "${rel_dir}/${{ matrix.cli }}" "${stage}/bin/"
+            cp "${rel_dir}/${{ matrix.cdylib }}" "${stage}/lib/"
+            cp "${rel_dir}/${{ matrix.staticlib }}" "${stage}/lib/"
+            cp include/lpgz_zstd.h "${stage}/include/"
+            cp README.md "${stage}/"
+            tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+            rm -rf "${stage}"
+          }
+
+          package_variant ""          "target/${{ matrix.target }}/release"
+          package_variant "-cpu-only" "target-cpu-only/${{ matrix.target }}/release"
+
+      - name: Package release artifacts (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          function Package-Variant($suffix, $relDir) {
+            $name = "lpgz-${{ matrix.target }}${suffix}"
+            $stage = Join-Path "dist" $name
+            New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\lib", "$stage\include" | Out-Null
+            Copy-Item (Join-Path $relDir "${{ matrix.cli }}") "$stage\bin\"
+            Copy-Item (Join-Path $relDir "${{ matrix.cdylib }}") "$stage\lib\"
+            Copy-Item (Join-Path $relDir "${{ matrix.cdylib_import }}") "$stage\lib\"
+            Copy-Item (Join-Path $relDir "${{ matrix.staticlib }}") "$stage\lib\"
+            Copy-Item "include\lpgz_zstd.h" "$stage\include\"
+            Copy-Item "README.md" "$stage\"
+            Compress-Archive -Path $stage -DestinationPath "dist\${name}.zip" -Force
+            Remove-Item -Recurse -Force $stage
+          }
+
+          Package-Variant ""          "target\${{ matrix.target }}\release"
+          Package-Variant "-cpu-only" "target-cpu-only\${{ matrix.target }}\release"
+
+      - name: Upload target artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lpgz-${{ matrix.target }}
+          path: dist/lpgz-${{ matrix.target }}*.${{ matrix.archive_ext }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum lpgz-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

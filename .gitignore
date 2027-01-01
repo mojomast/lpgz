@@ -1,0 +1,37 @@
+# Python / virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Datasets & benchmark corpora
+train/data/
+bench/corpus/
+bench/corpus_sizes/
+
+# Compressed archives
+*.lp.gz
+
+# Compiled C binaries & build artifacts
+cli/lpgz
+cli/neon_fw_proto
+cli/neon_rans4_proto
+cli/neon_zstd_proto
+cli/bench_neon
+cli/test_codec
+*.o
+*.dSYM/
+
+# Discarded multi-MB model checkpoints (keep 90 KB models/neon_slm.bin)
+models/*.safetensors
+!models/neon_slm.bin
+
+# Rust build artifacts
+target/
+target-cpu-only/
+
+# Lean 4 build cache
+lean/.lake/
+
+# OS / editor clutter
+.DS_Store

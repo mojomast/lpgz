@@ -1,0 +1,66 @@
+# Maintainer: Listening Post <wberry@listeningpost.ai>
+pkgname=lpgz-git
+pkgver=0.2.0.r11.g8dd41ba
+pkgrel=1
+pkgdesc="Neural lossless compressor (NeonFW-SLM) and drop-in zstd library/CLI replacement"
+arch=('x86_64' 'aarch64')
+url="https://github.com/ListeningPost/lpgz"
+license=('MIT')
+depends=('gcc-libs' 'glibc')
+makedepends=('cargo' 'git')
+optdepends=(
+  'cuda: NVIDIA GPU compute acceleration (runtime-loaded)'
+  'rocm-hip-runtime: AMD ROCm/HIP GPU compute acceleration (runtime-loaded)'
+)
+provides=('lpgz')
+conflicts=('lpgz')
+options=('!lto') # Cargo handles thin-LTO via Cargo.toml [profile.release]
+source=("${pkgname}::git+https://github.com/ListeningPost/lpgz.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${srcdir}/${pkgname}"
+  printf "0.2.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "${srcdir}/${pkgname}"
+  export CARGO_HOME="${srcdir}/cargo-home"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${srcdir}/${pkgname}"
+  export CARGO_HOME="${srcdir}/cargo-home"
+  export CARGO_TARGET_DIR=target
+  # Default build enables runtime-probed GPU acceleration (CUDA/ROCm on Linux)
+  # with automatic CPU SIMD fallback (AVX2/SSE4.1 on x86_64, NEON on aarch64).
+  # For strict CPU-only builds, set LPGZ_CPU_ONLY=1 in your build environment.
+  if [ "${LPGZ_CPU_ONLY:-0}" = "1" ]; then
+    cargo build --frozen --release --no-default-features --features zstd-symbols,cpu-only
+  else
+    cargo build --frozen --release
+  fi
+}
+
+check() {
+  cd "${srcdir}/${pkgname}"
+  export CARGO_HOME="${srcdir}/cargo-home"
+  export CARGO_TARGET_DIR=target
+  if [ "${LPGZ_CPU_ONLY:-0}" = "1" ]; then
+    cargo test --frozen --release --no-default-features --features zstd-symbols,cpu-only
+  else
+    cargo test --frozen --release
+  fi
+}
+
+package() {
+  cd "${srcdir}/${pkgname}"
+  install -Dm755 "target/release/lpgz" "${pkgdir}/usr/bin/lpgz"
+  install -Dm755 "target/release/liblpgz.so" "${pkgdir}/usr/lib/liblpgz.so"
+  install -Dm644 "target/release/liblpgz.a" "${pkgdir}/usr/lib/liblpgz.a"
+  install -Dm644 "include/lpgz_zstd.h" "${pkgdir}/usr/include/lpgz_zstd.h"
+  install -Dm644 "packaging/aur/lpgz.pc" "${pkgdir}/usr/lib/pkgconfig/lpgz.pc"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

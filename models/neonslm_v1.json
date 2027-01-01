@@ -1,0 +1,10 @@
+{
+  "patch_size": 8,
+  "n_patches": 64,
+  "d_model": 256,
+  "n_layers": 3,
+  "n_heads": 8,
+  "d_ff": 512,
+  "d_byte_in": 32,
+  "d_loc": 64
+}

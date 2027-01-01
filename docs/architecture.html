@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LPGZ — Listening Post Neural Compression Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Saira:wght@400;500;600;700&family=Tomorrow:wght@500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --signal-amber: #FE8F01;
+    --amber-400: #FFA60B;
+    --amber-800: #A1520B;
+    --neon-mint: #00FF8F;
+    --mint-400: #2BFDA0;
+    --mint-700: #009654;
+    --aqua-pulse: #73E9D8;
+    --aqua-500: #18B4A5;
+    --midnight-core: #05111B;
+    --midnight-900: #134367;
+    --midnight-700: #0E5F96;
+    --midnight-400: #46AFEA;
+    --midnight-300: #86CAF3;
+    --surface: #081826;
+    --surface-elevated: #0B2032;
+    --text-primary: #F1F8FE;
+    --text-muted: #93B4CC;
+    --border-subtle: rgba(115, 233, 216, 0.16);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--midnight-core);
+    color: var(--text-primary);
+    font-family: 'Saira', -apple-system, BlinkMacSystemFont, sans-serif;
+    min-height: 100vh;
+    padding: 28px 32px 40px;
+    background-image:
+      radial-gradient(ellipse 55% 40% at 12% 18%, rgba(0, 255, 143, 0.09) 0%, transparent 65%),
+      radial-gradient(ellipse 50% 45% at 88% 12%, rgba(254, 143, 1, 0.10) 0%, transparent 65%),
+      radial-gradient(ellipse 45% 40% at 75% 92%, rgba(115, 233, 216, 0.07) 0%, transparent 65%);
+  }
+
+  .page {
+    max-width: 1320px;
+    margin: 0 auto;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 22px;
+    flex-wrap: wrap;
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 6px;
+  }
+
+  .lp-mark {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .title {
+    font-family: 'Tomorrow', sans-serif;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: linear-gradient(92deg, var(--neon-mint) 0%, var(--aqua-pulse) 45%, var(--signal-amber) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.15;
+  }
+
+  .subtitle {
+    font-family: 'Saira', sans-serif;
+    font-size: 14px;
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
+    padding-left: 48px;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 4px;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(11, 32, 50, 0.85);
+    border: 1px solid rgba(115, 233, 216, 0.22);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.03em;
+  }
+
+  .pill strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--neon-mint);
+    box-shadow: 0 0 10px var(--neon-mint);
+    animation: pulse 2.2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+
+  /* Diagram Card */
+  .diagram-card {
+    background: rgba(8, 24, 38, 0.88);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(115, 233, 216, 0.12);
+    overflow-x: auto;
+    margin-bottom: 22px;
+  }
+
+  .diagram-card svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-width: 960px;
+  }
+
+  /* Summary Cards */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  @media (max-width: 900px) {
+    .cards { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: linear-gradient(180deg, rgba(11, 32, 50, 0.82) 0%, rgba(5, 17, 27, 0.92) 100%);
+    border: 1px solid rgba(19, 67, 103, 0.65);
+    border-radius: 12px;
+    padding: 18px 20px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .card.mint::before { background: linear-gradient(90deg, var(--neon-mint), transparent); }
+  .card.amber::before { background: linear-gradient(90deg, var(--signal-amber), transparent); }
+  .card.aqua::before { background: linear-gradient(90deg, var(--aqua-pulse), transparent); }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .card-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .card-dot.mint { background: var(--neon-mint); box-shadow: 0 0 8px rgba(0, 255, 143, 0.6); }
+  .card-dot.amber { background: var(--signal-amber); box-shadow: 0 0 8px rgba(254, 143, 1, 0.6); }
+  .card-dot.aqua { background: var(--aqua-pulse); box-shadow: 0 0 8px rgba(115, 233, 216, 0.6); }
+
+  .card h3 {
+    font-family: 'Tomorrow', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--text-primary);
+  }
+
+  .card ul {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .card li {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    padding-left: 14px;
+    position: relative;
+  }
+
+  .card li::before {
+    content: "▸";
+    position: absolute;
+    left: 0;
+    color: var(--aqua-pulse);
+    font-size: 11px;
+  }
+  .card.mint li::before { color: var(--neon-mint); }
+  .card.amber li::before { color: var(--signal-amber); }
+
+  .card code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    background: rgba(19, 67, 103, 0.45);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* Footer */
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: rgba(147, 180, 204, 0.65);
+    padding-top: 8px;
+    border-top: 1px solid rgba(19, 67, 103, 0.4);
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .footer span.accent { color: var(--aqua-pulse); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <div class="header">
+    <div>
+      <div class="brand-row">
+        <!-- Listening Post geometric signal-bolt mark -->
+        <svg class="lp-mark" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="lpGrad" x1="4" y1="6" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FE8F01"/>
+              <stop offset="55%" stop-color="#73E9D8"/>
+              <stop offset="100%" stop-color="#00FF8F"/>
+            </linearGradient>
+          </defs>
+          <path d="M22 5L9 21H19L16 35L31 18H21L22 5Z" stroke="url(#lpGrad)" stroke-width="2.6" stroke-linejoin="round" fill="rgba(0,255,143,0.08)"/>
+        </svg>
+        <div class="title">LPGZ ARCHITECTURE</div>
+      </div>
+      <div class="subtitle">AI-Only Neural Binary Compression (<code>*.lp.gz</code>) · Apple M6 ARM64 NEON · Lean 4 Formally Verified</div>
+    </div>
+
+    <div class="header-right">
+      <div class="pill"><span class="pulse-dot"></span><strong>LISTENING POST</strong>&nbsp;|&nbsp;NeonFW-SLM v1</div>
+      <div class="pill">repo: <strong>ListeningPost/lpgz</strong></div>
+    </div>
+  </div>
+
+  <!-- MAIN ARCHITECTURE SVG -->
+  <div class="diagram-card">
+    <svg viewBox="0 0 1240 690" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <!-- Midnight Core 40px Grid -->
+        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#134367" stroke-opacity="0.32" stroke-width="0.6"/>
+        </pattern>
+
+        <!-- Ambient Brand Glows -->
+        <radialGradient id="glowMint" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#00FF8F" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="#00FF8F" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="glowAmber" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FE8F01" stop-opacity="0.15"/>
+          <stop offset="100%" stop-color="#FE8F01" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="mintAmberLine" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#00FF8F"/>
+          <stop offset="100%" stop-color="#FE8F01"/>
+        </linearGradient>
+
+        <!-- Arrowhead Markers -->
+        <marker id="arrowAqua" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#73E9D8"/>
+        </marker>
+        <marker id="arrowMint" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#00FF8F"/>
+        </marker>
+        <marker id="arrowAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#FE8F01"/>
+        </marker>
+        <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#46AFEA"/>
+        </marker>
+      </defs>
+
+      <!-- 1. Canvas Background & Grid -->
+      <rect x="0" y="0" width="1240" height="690" rx="10" fill="#05111B"/>
+      <rect x="0" y="0" width="1240" height="690" rx="10" fill="url(#grid)"/>
+      <circle cx="540" cy="240" r="280" fill="url(#glowMint)"/>
+      <circle cx="1020" cy="240" r="250" fill="url(#glowAmber)"/>
+
+      <!-- 2. Region & Subsystem Boundaries -->
+      <!-- Left: CLI & Container Framing -->
+      <rect x="24" y="24" width="246" height="446" rx="12" fill="rgba(5, 46, 46, 0.22)" stroke="#73E9D8" stroke-width="1.2" stroke-dasharray="8,4" stroke-opacity="0.7"/>
+      <text x="38" y="45" fill="#73E9D8" font-family="Tomorrow, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">1. CLI &amp; BLOCK FRAMING</text>
+
+      <!-- Center: NeonFW-SLM AI-Only Neural Engine -->
+      <rect x="304" y="24" width="564" height="446" rx="12" fill="rgba(0, 55, 32, 0.22)" stroke="#00FF8F" stroke-width="1.4" stroke-dasharray="8,4" stroke-opacity="0.8"/>
+      <text x="320" y="45" fill="#00FF8F" font-family="Tomorrow, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">2. NEONFW-SLM · AI-ONLY NEURAL PREDICTOR (ARM64 NEON SIMD)</text>
+      <text x="854" y="45" text-anchor="end" fill="#2BFDA0" font-family="JetBrains Mono, monospace" font-size="9">ZERO LZ77 / DEFLATE / BWT / RLE</text>
+
+      <!-- Right: Entropy Serialization & Output -->
+      <rect x="902" y="24" width="314" height="446" rx="12" fill="rgba(70, 32, 4, 0.25)" stroke="#FE8F01" stroke-width="1.2" stroke-dasharray="8,4" stroke-opacity="0.8"/>
+      <text x="918" y="45" fill="#FE8F01" font-family="Tomorrow, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">3. LOSSLESS ENTROPY &amp; OUTPUT</text>
+
+      <!-- Bottom: Lean 4 Formal Verification Layer -->
+      <rect x="24" y="496" width="1192" height="118" rx="12" fill="rgba(14, 95, 150, 0.16)" stroke="#46AFEA" stroke-width="1.3" stroke-dasharray="6,4" stroke-opacity="0.85"/>
+      <text x="40" y="518" fill="#86CAF3" font-family="Tomorrow, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">4. LEAN 4 FORMAL COMPLETENESS VERIFICATION (lean/Lpgz/ · ZERO SORRY)</text>
+
+      <!-- 3. Connections / Arrows (drawn BEFORE component boxes for clean z-order) -->
+      <!-- Input -> Manifest -> Parallel Dispatch -->
+      <line x1="147" y1="142" x2="147" y2="188" stroke="#73E9D8" stroke-width="1.6" marker-end="url(#arrowAqua)"/>
+      <line x1="147" y1="262" x2="147" y2="308" stroke="#73E9D8" stroke-width="1.6" marker-end="url(#arrowAqua)"/>
+
+      <!-- Dispatch -> Backbone & Fast-Weight Layers -->
+      <path d="M 248 350 L 284 350 L 284 128 L 328 128" fill="none" stroke="#00FF8F" stroke-width="1.7" marker-end="url(#arrowMint)"/>
+      <path d="M 248 350 L 284 350 L 284 252 L 328 252" fill="none" stroke="#00FF8F" stroke-width="1.7" marker-end="url(#arrowMint)"/>
+      <text x="278" y="212" text-anchor="middle" fill="#73E9D8" font-family="JetBrains Mono, monospace" font-size="8.5" transform="rotate(-90 278 212)">12-core byte blocks</text>
+
+      <!-- Backbone -> Neural Gate -->
+      <path d="M 578 128 L 610 128 L 610 184 L 636 184" fill="none" stroke="#00FF8F" stroke-width="1.7" marker-end="url(#arrowMint)"/>
+      <!-- Fast-Weight -> Neural Gate -->
+      <path d="M 578 252 L 610 252 L 610 206 L 636 206" fill="none" stroke="#00FF8F" stroke-width="1.7" marker-end="url(#arrowMint)"/>
+
+      <!-- Neural Gate -> Softmax Quantizer -->
+      <line x1="744" y1="234" x2="744" y2="296" stroke="#FE8F01" stroke-width="1.7" marker-end="url(#arrowAmber)"/>
+
+      <!-- Causal Online-SGD Lockstep Feedback Loop (Softmax/Byte -> Fast-Weight + Gate) -->
+      <path d="M 636 340 L 454 340 L 454 300" fill="none" stroke="#00FF8F" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrowMint)"/>
+      <text x="538" y="332" text-anchor="middle" fill="#2BFDA0" font-family="JetBrains Mono, monospace" font-size="8.5">online SGD: w += η(y − p)</text>
+
+      <!-- Context Update Loop -->
+      <path d="M 744 382 L 744 420 L 454 420 L 454 398" fill="none" stroke="#73E9D8" stroke-width="1.3" stroke-dasharray="4,3"/>
+      <text x="600" y="436" text-anchor="middle" fill="#73E9D8" font-family="JetBrains Mono, monospace" font-size="8.5">causal lockstep: identical state on encode &amp; decode</text>
+
+      <!-- Softmax Quantizer -> FIFO Range Coder -->
+      <path d="M 852 340 L 884 340 L 884 148 L 924 148" fill="none" stroke="#FE8F01" stroke-width="1.9" marker-end="url(#arrowAmber)"/>
+      <text x="876" y="246" text-anchor="middle" fill="#FFA60B" font-family="JetBrains Mono, monospace" font-size="8.5" transform="rotate(-90 876 246)">cum[0..16] (Σ=4096)</text>
+
+      <!-- Range Coder -> .lp.gz Container -> Round-Trip QA -->
+      <line x1="1059" y1="196" x2="1059" y2="240" stroke="#FE8F01" stroke-width="1.7" marker-end="url(#arrowAmber)"/>
+      <line x1="1059" y1="316" x2="1059" y2="358" stroke="#FE8F01" stroke-width="1.7" marker-end="url(#arrowAmber)"/>
+
+      <!-- Formal Verification dashed links up to components -->
+      <line x1="454" y1="496" x2="454" y2="470" stroke="#46AFEA" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arrowBlue)"/>
+      <line x1="744" y1="496" x2="744" y2="470" stroke="#46AFEA" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arrowBlue)"/>
+      <line x1="1059" y1="496" x2="1059" y2="470" stroke="#46AFEA" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arrowBlue)"/>
+
+      <!-- 4. Component Boxes (Double-Rect Masking: Opaque #05111B base + Styled translucent top) -->
+
+      <!-- Box 1A: Input Files / Folders -->
+      <g>
+        <rect x="46" y="68" width="202" height="74" rx="7" fill="#05111B"/>
+        <rect x="46" y="68" width="202" height="74" rx="7" fill="rgba(18, 115, 109, 0.32)" stroke="#73E9D8" stroke-width="1.5"/>
+        <text x="147" y="95" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12" font-weight="600">Any Binary / Folder Tree</text>
+        <text x="147" y="113" text-anchor="middle" fill="#73E9D8" font-family="JetBrains Mono, monospace" font-size="9">code · docs · json · arm64</text>
+        <text x="147" y="128" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8.5">images · mixed · random</text>
+      </g>
+
+      <!-- Box 1B: LPGZ v1 Manifest & Block Splitter -->
+      <g>
+        <rect x="46" y="190" width="202" height="72" rx="7" fill="#05111B"/>
+        <rect x="46" y="190" width="202" height="72" rx="7" fill="rgba(18, 115, 109, 0.32)" stroke="#73E9D8" stroke-width="1.5"/>
+        <text x="147" y="216" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12" font-weight="600">LPGZ v1 Manifest &amp; Chunker</text>
+        <text x="147" y="234" text-anchor="middle" fill="#73E9D8" font-family="JetBrains Mono, monospace" font-size="9">paths · perms · CRC32</text>
+        <text x="147" y="249" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8.5">adaptive independent blocks</text>
+      </g>
+
+      <!-- Box 1C: 12-Core Parallel Dispatch -->
+      <g>
+        <rect x="46" y="310" width="202" height="82" rx="7" fill="#05111B"/>
+        <rect x="46" y="310" width="202" height="82" rx="7" fill="rgba(18, 115, 109, 0.38)" stroke="#73E9D8" stroke-width="1.5"/>
+        <text x="147" y="337" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12" font-weight="600">12-Core M6 Thread Pool</text>
+        <text x="147" y="355" text-anchor="middle" fill="#00FF8F" font-family="JetBrains Mono, monospace" font-size="9">pthreads + ARM64 NEON</text>
+        <text x="147" y="371" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8.5">zero-overhead small-file fast path</text>
+        <text x="147" y="384" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">target: &gt;75–200+ MB/s</text>
+      </g>
+
+      <!-- Box 2A: Pretrained Neural Backbone -->
+      <g>
+        <rect x="330" y="72" width="248" height="106" rx="7" fill="#05111B"/>
+        <rect x="330" y="72" width="248" height="106" rx="7" fill="rgba(0, 150, 84, 0.28)" stroke="#00FF8F" stroke-width="1.6"/>
+        <text x="454" y="96" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12.5" font-weight="700">Pretrained Neural Backbone</text>
+        <text x="454" y="114" text-anchor="middle" fill="#00FF8F" font-family="JetBrains Mono, monospace" font-size="9">models/neon_slm.bin (NSLM0001 · 90 KB)</text>
+        <text x="454" y="132" text-anchor="middle" fill="#D5FFED" font-family="JetBrains Mono, monospace" font-size="8.5">E1..E4 + EΔ [256×16] → FC1(16→32) + SiLU</text>
+        <text x="454" y="148" text-anchor="middle" fill="#D5FFED" font-family="JetBrains Mono, monospace" font-size="8.5">Nibble Heads: Hi(32→16) + Lo(32→16)</text>
+        <text x="454" y="164" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">trained on 35.36 MB disjoint multi-domain corpus</text>
+      </g>
+
+      <!-- Box 2B: Multi-Scale Fast-Weight Neural Layers -->
+      <g>
+        <rect x="330" y="200" width="248" height="100" rx="7" fill="#05111B"/>
+        <rect x="330" y="200" width="248" height="100" rx="7" fill="rgba(0, 150, 84, 0.34)" stroke="#00FF8F" stroke-width="1.6"/>
+        <text x="454" y="224" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12.5" font-weight="700">Fast-Weight Neural Layers</text>
+        <text x="454" y="242" text-anchor="middle" fill="#00FF8F" font-family="JetBrains Mono, monospace" font-size="9">Multi-Scale Online-SGD Associative Memory</text>
+        <text x="454" y="260" text-anchor="middle" fill="#D5FFED" font-family="JetBrains Mono, monospace" font-size="8.5">Orders 1, 2, 3, 4, 6, 8 + Δ/stride embeddings</text>
+        <text x="454" y="276" text-anchor="middle" fill="#D5FFED" font-family="JetBrains Mono, monospace" font-size="8.5">16 logits = 4× float32x4_t NEON registers</text>
+        <text x="454" y="291" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">4× vfmaq_f32 per-byte cross-entropy SGD</text>
+      </g>
+
+      <!-- Box 2C: Neural Gate / Logit Mixer -->
+      <g>
+        <rect x="638" y="144" width="212" height="90" rx="7" fill="#05111B"/>
+        <rect x="638" y="144" width="212" height="90" rx="7" fill="rgba(161, 82, 11, 0.32)" stroke="#FE8F01" stroke-width="1.6"/>
+        <text x="744" y="170" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12.5" font-weight="700">Neural Gate / Mixer</text>
+        <text x="744" y="188" text-anchor="middle" fill="#FFA60B" font-family="JetBrains Mono, monospace" font-size="9">L = Σᵢ gᵢ(ctx) · lᵢ</text>
+        <text x="744" y="206" text-anchor="middle" fill="#FFEAA6" font-family="JetBrains Mono, monospace" font-size="8.5">online-SGD learned head weights</text>
+        <text x="744" y="222" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">auto-adapts to code / binary / random</text>
+      </g>
+
+      <!-- Box 2D: Deterministic NEON Softmax Quantizer -->
+      <g>
+        <rect x="638" y="298" width="212" height="84" rx="7" fill="#05111B"/>
+        <rect x="638" y="298" width="212" height="84" rx="7" fill="rgba(0, 150, 84, 0.25)" stroke="#2BFDA0" stroke-width="1.5"/>
+        <text x="744" y="323" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12" font-weight="600">NEON Softmax Quantizer</text>
+        <text x="744" y="341" text-anchor="middle" fill="#2BFDA0" font-family="JetBrains Mono, monospace" font-size="9">fast poly exp2f · PREC=12</text>
+        <text x="744" y="357" text-anchor="middle" fill="#D5FFED" font-family="JetBrains Mono, monospace" font-size="8.5">∀ s ∈ Fin 16: freq[s] ≥ 1</text>
+        <text x="744" y="372" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">cum[0]=0, cum[16]=4096 (deterministic)</text>
+      </g>
+
+      <!-- Box 2E: Byte State / Context Buffer pill -->
+      <g>
+        <rect x="330" y="362" width="248" height="38" rx="6" fill="#05111B"/>
+        <rect x="330" y="362" width="248" height="38" rx="6" fill="rgba(19, 67, 103, 0.38)" stroke="#73E9D8" stroke-width="1.1"/>
+        <text x="454" y="385" text-anchor="middle" fill="#73E9D8" font-family="JetBrains Mono, monospace" font-size="9">Causal Byte History Window b[t−1..t−8]</text>
+      </g>
+
+      <!-- Box 3A: FIFO 16-Symbol Range Coder -->
+      <g>
+        <rect x="926" y="96" width="266" height="100" rx="7" fill="#05111B"/>
+        <rect x="926" y="96" width="266" height="100" rx="7" fill="rgba(161, 82, 11, 0.36)" stroke="#FE8F01" stroke-width="1.6"/>
+        <text x="1059" y="122" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12.5" font-weight="700">FIFO 16-Symbol Range Coder</text>
+        <text x="1059" y="140" text-anchor="middle" fill="#FFA60B" font-family="JetBrains Mono, monospace" font-size="9">cli/range_coder.h · carry-propagating</text>
+        <text x="1059" y="158" text-anchor="middle" fill="#FFEAA6" font-family="JetBrains Mono, monospace" font-size="8.5">forward encode ⇔ forward decode</text>
+        <text x="1059" y="174" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">pure probability serializer (0 compression alone)</text>
+      </g>
+
+      <!-- Box 3B: *.lp.gz Archive -->
+      <g>
+        <rect x="926" y="242" width="266" height="74" rx="7" fill="#05111B"/>
+        <rect x="926" y="242" width="266" height="74" rx="7" fill="rgba(161, 82, 11, 0.25)" stroke="#FFA60B" stroke-width="1.5"/>
+        <text x="1059" y="268" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12.5" font-weight="700">*.lp.gz Container Output</text>
+        <text x="1059" y="286" text-anchor="middle" fill="#FFA60B" font-family="JetBrains Mono, monospace" font-size="9">32B header · parallel block payloads</text>
+        <text x="1059" y="302" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8.5">trailing manifest · single file or folder</text>
+      </g>
+
+      <!-- Box 3C: Benchmark & SHA-256 Verification -->
+      <g>
+        <rect x="926" y="360" width="266" height="84" rx="7" fill="#05111B"/>
+        <rect x="926" y="360" width="266" height="84" rx="7" fill="rgba(18, 115, 109, 0.28)" stroke="#73E9D8" stroke-width="1.4"/>
+        <text x="1059" y="385" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="12" font-weight="600">QA &amp; Benchmark Harness</text>
+        <text x="1059" y="403" text-anchor="middle" fill="#73E9D8" font-family="JetBrains Mono, monospace" font-size="9">bench/bench_all.py · SHA-256 exact</text>
+        <text x="1059" y="419" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8.5">4 KB → 16.6 MB vs tar.gz, zip, zstd</text>
+        <text x="1059" y="434" text-anchor="middle" fill="#00FF8F" font-family="JetBrains Mono, monospace" font-size="8">bit-exact lossless across all types</text>
+      </g>
+
+      <!-- Box 4 (Four Lean 4 Proof Modules inside Verification Layer) -->
+      <g>
+        <rect x="44" y="534" width="268" height="64" rx="6" fill="#05111B"/>
+        <rect x="44" y="534" width="268" height="64" rx="6" fill="rgba(16, 118, 185, 0.28)" stroke="#46AFEA" stroke-width="1.4"/>
+        <text x="178" y="557" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="11.5" font-weight="600">PMF &amp; Softmax Soundness</text>
+        <text x="178" y="574" text-anchor="middle" fill="#86CAF3" font-family="JetBrains Mono, monospace" font-size="8.5">freq(s) ≥ 1 · Σ freq = 4096</text>
+        <text x="178" y="588" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">strictly increasing cum[0..16]</text>
+      </g>
+
+      <g>
+        <rect x="336" y="534" width="268" height="64" rx="6" fill="#05111B"/>
+        <rect x="336" y="534" width="268" height="64" rx="6" fill="rgba(16, 118, 185, 0.28)" stroke="#46AFEA" stroke-width="1.4"/>
+        <text x="470" y="557" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="11.5" font-weight="600">Causal Lockstep Invariance</text>
+        <text x="470" y="574" text-anchor="middle" fill="#86CAF3" font-family="JetBrains Mono, monospace" font-size="8.5">enc_state(t) = dec_state(t)</text>
+        <text x="470" y="588" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">identical online-SGD weights &amp; PMFs</text>
+      </g>
+
+      <g>
+        <rect x="628" y="534" width="268" height="64" rx="6" fill="#05111B"/>
+        <rect x="628" y="534" width="268" height="64" rx="6" fill="rgba(16, 118, 185, 0.28)" stroke="#46AFEA" stroke-width="1.4"/>
+        <text x="762" y="557" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="11.5" font-weight="600">Completeness Theorem</text>
+        <text x="762" y="574" text-anchor="middle" fill="#00FF8F" font-family="JetBrains Mono, monospace" font-size="8.5">∀ bs, decompress(compress bs) = some bs</text>
+        <text x="762" y="588" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">total over all finite byte strings</text>
+      </g>
+
+      <g>
+        <rect x="920" y="534" width="276" height="64" rx="6" fill="#05111B"/>
+        <rect x="920" y="534" width="276" height="64" rx="6" fill="rgba(16, 118, 185, 0.28)" stroke="#46AFEA" stroke-width="1.4"/>
+        <text x="1058" y="557" text-anchor="middle" fill="#F1F8FE" font-family="Tomorrow, sans-serif" font-size="11.5" font-weight="600">Injectivity &amp; Kraft Equality</text>
+        <text x="1058" y="574" text-anchor="middle" fill="#86CAF3" font-family="JetBrains Mono, monospace" font-size="8.5">compress a = compress b → a = b</text>
+        <text x="1058" y="588" text-anchor="middle" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="8">Σ (freq(s) / TFREQ) = 1 · #print axioms clean</text>
+      </g>
+
+      <!-- 5. Legend (Strictly outside all boundary boxes: lowest boundary Y = 614, legend at Y = 638) -->
+      <g transform="translate(24, 638)">
+        <rect x="0" y="0" width="1192" height="36" rx="8" fill="rgba(11, 32, 50, 0.72)" stroke="#134367" stroke-width="1"/>
+
+        <rect x="18" y="12" width="12" height="12" rx="3" fill="rgba(18, 115, 109, 0.5)" stroke="#73E9D8" stroke-width="1.3"/>
+        <text x="38" y="22" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="9.5">CLI / Framing (Aqua Pulse)</text>
+
+        <rect x="235" y="12" width="12" height="12" rx="3" fill="rgba(0, 150, 84, 0.5)" stroke="#00FF8F" stroke-width="1.3"/>
+        <text x="255" y="22" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="9.5">Neural Model / NEON SIMD (Neon Mint)</text>
+
+        <rect x="515" y="12" width="12" height="12" rx="3" fill="rgba(161, 82, 11, 0.5)" stroke="#FE8F01" stroke-width="1.3"/>
+        <text x="535" y="22" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="9.5">Neural Gate &amp; Range Coder (Signal Amber)</text>
+
+        <rect x="815" y="12" width="12" height="12" rx="3" fill="rgba(16, 118, 185, 0.5)" stroke="#46AFEA" stroke-width="1.3"/>
+        <text x="835" y="22" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="9.5">Lean 4 Formal Proofs (Midnight Blue)</text>
+
+        <line x1="1075" y1="18" x2="1102" y2="18" stroke="#00FF8F" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <text x="1110" y="22" fill="#93B4CC" font-family="JetBrains Mono, monospace" font-size="9.5">Feedback / Proof</text>
+      </g>
+    </svg>
+  </div>
+
+  <!-- SUMMARY CARDS -->
+  <div class="cards">
+    <div class="card mint">
+      <div class="card-header">
+        <div class="card-dot mint"></div>
+        <h3>AI-ONLY NEURAL CORE</h3>
+      </div>
+      <ul>
+        <li>100% neural next-byte probability prediction — zero LZ77, DEFLATE, BWT, MTF, RLE, or Huffman dictionaries.</li>
+        <li>Fuses pretrained <code>NSLM0001</code> backbone (90 KB) with multi-scale online-SGD fast-weight neural layers.</li>
+        <li>Online-SGD neural gate dynamically re-weights heads per context so random data stays <code>~100.0%</code> with no blowup.</li>
+      </ul>
+    </div>
+
+    <div class="card amber">
+      <div class="card-header">
+        <div class="card-dot amber"></div>
+        <h3>APPLE M6 NEON THROUGHPUT</h3>
+      </div>
+      <ul>
+        <li>Nibble-factorized <code>16 + 16</code> logits fit in 4× ARM64 NEON <code>float32x4_t</code> registers for 4-instruction SGD updates.</li>
+        <li>Deterministic vectorized polynomial <code>exp2f</code> + <code>softmax_quantize</code> eliminates scalar <code>expf</code> and O(N²) sort bottlenecks.</li>
+        <li>FIFO range coder replaces broken LIFO rANS, enabling lockstep forward adaptation across 12 parallel M6 cores.</li>
+      </ul>
+    </div>
+
+    <div class="card aqua">
+      <div class="card-header">
+        <div class="card-dot aqua"></div>
+        <h3>LEAN 4 COMPLETENESS PROOF</h3>
+      </div>
+      <ul>
+        <li>Machine-checked in <code>lean/Lpgz/</code> via <code>lake build</code> with zero <code>sorry</code> and zero custom axioms.</li>
+        <li>Proves <code>∀ bs, decompress (compress bs) = some bs</code> for every finite byte string of any length.</li>
+        <li>Proves injectivity (unique decodability), causal lockstep invariance, and Kraft equality (<code>Σ freq = 4096</code>).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="footer">
+    <div>LISTENING POST · <span class="accent">listeningpost.ai</span> · Brand System: Midnight Core #05111B / Neon Mint #00FF8F / Signal Amber #FE8F01 / Aqua Pulse #73E9D8</div>
+    <div>LPGZ · Listening Post · listeningpost.ai</div>
+  </div>
+
+</div>
+</body>
+</html>

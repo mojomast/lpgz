@@ -1,0 +1,12 @@
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: lpgz
+Description: Neural lossless compressor (NeonFW-SLM) and drop-in libzstd C ABI
+Version: 0.2.0
+URL: https://github.com/ListeningPost/lpgz
+Libs: -L${libdir} -llpgz
+Libs.private: -lpthread -ldl -lm
+Cflags: -I${includedir}

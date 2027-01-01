@@ -1,0 +1,32 @@
+[package]
+name = "lpgz"
+version = "0.2.0"
+edition = "2021"
+description = "NeonFW-SLM v2 AI-only lossless compressor"
+
+[lib]
+name = "lpgz"
+path = "rust/src/lib.rs"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "lpgz"
+path = "rust/src/main.rs"
+
+[features]
+default = ["zstd-symbols", "gpu-auto"]
+zstd-symbols = []
+cpu-only = []
+gpu-auto = ["metal", "cuda", "rocm"]
+metal = []
+cuda = []
+rocm = []
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

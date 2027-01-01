@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#134367" stroke-opacity="0.28" stroke-width="0.7"/>
+    </pattern>
+    <radialGradient id="glowMint" cx="14%" cy="30%" r="42%">
+      <stop offset="0%" stop-color="#00FF8F" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#00FF8F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowAmber" cx="88%" cy="24%" r="42%">
+      <stop offset="0%" stop-color="#FE8F01" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FE8F01" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00FF8F"/>
+      <stop offset="52%" stop-color="#73E9D8"/>
+      <stop offset="100%" stop-color="#FE8F01"/>
+    </linearGradient>
+    <linearGradient id="boltGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FE8F01"/>
+      <stop offset="55%" stop-color="#73E9D8"/>
+      <stop offset="100%" stop-color="#00FF8F"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="280" rx="14" fill="#05111B"/>
+  <rect width="1200" height="280" rx="14" fill="url(#grid)"/>
+  <rect width="1200" height="280" rx="14" fill="url(#glowMint)"/>
+  <rect width="1200" height="280" rx="14" fill="url(#glowAmber)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="278.5" rx="13.5" fill="none" stroke="#134367" stroke-width="1.5"/>
+  <rect x="24" y="0" width="1152" height="3" rx="1.5" fill="url(#titleGrad)"/>
+
+  <!-- Top-Right Org Badge -->
+  <g transform="translate(972, 26)">
+    <rect width="184" height="28" rx="14" fill="#081826" stroke="#73E9D8" stroke-opacity="0.35" stroke-width="1"/>
+    <circle cx="16" cy="14" r="3.5" fill="#00FF8F"/>
+    <text x="28" y="18" fill="#F1F8FE" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.8">LISTENING POST</text>
+  </g>
+
+  <!-- Mark + Title -->
+  <g transform="translate(44, 38)">
+    <rect x="0" y="0" width="52" height="52" rx="11" fill="#081826" stroke="url(#boltGrad)" stroke-width="1.8"/>
+    <path d="M29 9L14 28H25L21 45L38 24H27L29 9Z" stroke="url(#boltGrad)" stroke-width="2.4" stroke-linejoin="round" fill="rgba(0,255,143,0.10)"/>
+    <text x="68" y="30" fill="url(#titleGrad)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="1.4">LPGZ</text>
+    <text x="68" y="52" fill="#93B4CC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="500">Neural Lossless Compression · Drop-In libzstd C ABI &amp; CLI · Formally Verified in Lean 4</text>
+  </g>
+
+  <!-- 4 Clean Metric Cards -->
+  <g transform="translate(44, 138)">
+    <rect width="264" height="106" rx="10" fill="#081826" stroke="#00FF8F" stroke-opacity="0.4" stroke-width="1.2"/>
+    <rect width="264" height="3" rx="1.5" fill="#00FF8F"/>
+    <text x="18" y="28" fill="#00FF8F" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">AGGREGATE RATIO</text>
+    <text x="18" y="66" fill="#F1F8FE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="30" font-weight="800">35.87%</text>
+    <text x="18" y="90" fill="#93B4CC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">vs zstd 36.82% (8 filetypes)</text>
+  </g>
+
+  <g transform="translate(326, 138)">
+    <rect width="264" height="106" rx="10" fill="#081826" stroke="#FE8F01" stroke-opacity="0.45" stroke-width="1.2"/>
+    <rect width="264" height="3" rx="1.5" fill="#FE8F01"/>
+    <text x="18" y="28" fill="#FE8F01" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">PEAK THROUGHPUT</text>
+    <text x="18" y="66" fill="#F1F8FE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="30" font-weight="800">372 MB/s</text>
+    <text x="18" y="90" fill="#93B4CC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">decode · 320 MB/s encode</text>
+  </g>
+
+  <g transform="translate(608, 138)">
+    <rect width="264" height="106" rx="10" fill="#081826" stroke="#73E9D8" stroke-opacity="0.4" stroke-width="1.2"/>
+    <rect width="264" height="3" rx="1.5" fill="#73E9D8"/>
+    <text x="18" y="28" fill="#73E9D8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">SHARED LIBRARY</text>
+    <text x="18" y="66" fill="#F1F8FE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="30" font-weight="800">524 KB</text>
+    <text x="18" y="90" fill="#93B4CC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">vs libzstd 796 KB (-34%)</text>
+  </g>
+
+  <g transform="translate(890, 138)">
+    <rect width="266" height="106" rx="10" fill="#081826" stroke="#46AFEA" stroke-opacity="0.45" stroke-width="1.2"/>
+    <rect width="266" height="3" rx="1.5" fill="#46AFEA"/>
+    <text x="18" y="28" fill="#86CAF3" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">FORMAL PROOF</text>
+    <text x="18" y="66" fill="#F1F8FE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="30" font-weight="800">Lean 4</text>
+    <text x="18" y="90" fill="#93B4CC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">37 theorems · 0 sorry</text>
+  </g>
+</svg>
